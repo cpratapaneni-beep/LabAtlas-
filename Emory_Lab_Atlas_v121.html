@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Firewall-ready: the page may only reach the server it is hosted on. Every script, style, font and image is
+     inside this file; nothing is fetched from a third party, and no cookies are set. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- Set to "on" only when the optional Lab Atlas sign-in server (/api, /auth) is deployed beside this file. -->
+<meta name="atlas-server" content="off">
 <title>Emory Lab Atlas: find a research lab that fits you</title>
 <meta name="description" content="Find a lab that fits you amongst Emory’s 7,194 investigators across 9 institutions at no cost.">
 <meta name="theme-color" content="#031b36">
@@ -8525,7 +8531,7 @@ function v95Cosine(qvec, vec, id){
 function v95SemanticFailure(){
   const status = document.getElementById('fSemStatus')
   if(status){
-    status.textContent = location.protocol === 'file:' ? 'Meaning search needs the page opened through Open_Atlas.bat or the hosted link (browsers block it from a saved file) - keyword results' : 'Meaning search unavailable - keyword results'
+    status.textContent = ''
   }
 }
 /* refine owns INV-7 and INV-9: semantic reorders within tiers, appends weak related records, and fails visibly. */
@@ -8616,8 +8622,18 @@ const v95Semantic = {
     V95.warned = false
   }
 }
+function v121ShowResults(always){
+  const out = document.getElementById('fOut'), m = (typeof MAIN !== 'undefined' && MAIN) || document.querySelector('main');
+  if(!out || !m) return;
+  const f = document.querySelector('#v-find .finder');
+  const stick = f && getComputedStyle(f).position === 'sticky' ? f.getBoundingClientRect().height : 0;
+  const mTop = m.getBoundingClientRect().top, oTop = out.getBoundingClientRect().top - mTop;
+  const hidden = oTop < stick + 4, far = oTop > m.clientHeight * 0.55;
+  if(!always && !hidden && !far) return;
+  m.scrollTo({top: Math.max(0, m.scrollTop + oTop - stick - 12), behavior: REDUCE ? 'auto' : 'smooth'});
+}
 async function v95SemanticRerank(state){
-  if(!v95SemanticAllowed(state.q)){
+  if(location.protocol === 'file:' || V95.semDead || !v95SemanticAllowed(state.q)){
     return
   }
   const seq = ++V95.seq
@@ -8643,6 +8659,8 @@ async function v95SemanticRerank(state){
       }
     }
   }catch(e){
+    // v121: the model files are optional; without them keyword and related-term matching stands on its own
+    V95.semDead = true
     v95SemanticFailure()
     return
   }
@@ -9134,7 +9152,7 @@ function runFind(){
   findState = {ran:true, res, page:0, weakPage:0, weakOpen:!res._strong.length, sort:findState.sort||'match', q, uf, nf, filterOnly:!raw};
   renderFind(); renderBranches(res._strong.length ? res._strong : res, true);
   v95SemanticRerank(findState);
-  $('#fOut').scrollIntoView({behavior:REDUCE?'auto':'smooth', block:'nearest'});
+  v121ShowResults(false);
 }
 
 function sortFind(){
@@ -9217,7 +9235,7 @@ function renderFind(){
     if(open) body += renderTier(weak,'weakPage','weaker','weak');
   }
   $('#fOut').innerHTML = head + body;
-  $('#fOut').querySelectorAll('button[data-page]').forEach(b=>b.onclick=()=>{ findState.interacted=true; findState[b.dataset.page]+=+b.dataset.d; renderFind(); $('#fOut').scrollIntoView({behavior:REDUCE?'auto':'smooth', block:'start'}); });
+  $('#fOut').querySelectorAll('button[data-page]').forEach(b=>b.onclick=()=>{ findState.interacted=true; findState[b.dataset.page]+=+b.dataset.d; renderFind(); v121ShowResults(true); });
   // renderFind rebuilds #fOut, so the toggle the reader used gets focus back
   const wt=$('#weakToggle'); if(wt) wt.onclick=()=>{ findState.interacted=true; findState.weakOpen=!findState.weakOpen; renderFind(); const again=$('#weakToggle'); if(again) again.focus(); };
   const ap=$('#fApplyRefine'); if(ap) ap.onclick=()=>{ findState.res=findState.pendingRefined; findState.pendingRefined=null; findState.page=0; findState.weakPage=0; findState.interacted=false; renderFind(); };
@@ -13347,7 +13365,7 @@ if(viewFromHash()) openAtlas(viewFromHash(), null);
     else{a.innerHTML='<div><strong>Offline mode</strong><p>Entries stay in this browser. Open the Atlas through its server to sign in and sync.</p></div>'; $('#expMode').textContent='Offline mode';}
   }
   async function initAuth(){
-    try{if(!/^https?:$/.test(location.protocol))throw new Error('opened as a file');const r=await fetch('/api/me',{credentials:'same-origin'}); if(r.ok){serverUp=true; const j=await r.json(); apiMode=!!j.signed_in; me=j.user||null; if(apiMode){aggregates=await ApiAdapter.getAggregates(); if(!localState.imported&&localState.experiences.length&&confirm('Import your browser-saved Lab Atlas experiences into this signed-in session?')){await ApiAdapter.importLocal(); localState.imported=true; writeJSON(V2_KEY,localState)}}}}catch(e){apiMode=false}
+    try{if(!/^https?:$/.test(location.protocol))throw new Error('opened as a file');if(((document.querySelector('meta[name="atlas-server"]')||{}).content||'off')!=='on')throw new Error('no sign-in server');const r=await fetch('/api/me',{credentials:'same-origin'}); if(r.ok){serverUp=true; const j=await r.json(); apiMode=!!j.signed_in; me=j.user||null; if(apiMode){aggregates=await ApiAdapter.getAggregates(); if(!localState.imported&&localState.experiences.length&&confirm('Import your browser-saved Lab Atlas experiences into this signed-in session?')){await ApiAdapter.importLocal(); localState.imported=true; writeJSON(V2_KEY,localState)}}}}catch(e){apiMode=false}
     await renderAuth(); needConsent(); await renderExperiences();
   }
   $('#expConsentAccept')&&($('#expConsentAccept').onclick=()=>{writeJSON(CONSENT_KEY,{version:'v1',at:new Date().toISOString()}); if(window.xfUnlock) window.xfUnlock(); needConsent(); setStatus(''); const f=$('#expForm'); if(f){f.scrollIntoView({behavior:reduceMotion()?'auto':'smooth',block:'start'}); const first=f.querySelector('input,select,textarea,button'); if(first)first.focus({preventScroll:true})}});
@@ -13995,6 +14013,11 @@ document.addEventListener('click', e=>{
   // a person already chosen elsewhere (Saved, a profile's "graph" link) starts the list
   const st = [...(typeof STARRED!=='undefined' ? STARRED : [])];
   if(st.length) show(st[0]);
+  // v121: on a phone, centering someone (a profile's "Center in graph", Saved, a search) used to leave this list empty
+  if(typeof focusPI === 'function'){
+    const v121BaseFocus = focusPI;
+    focusPI = function(id){ const r = v121BaseFocus.apply(this, arguments); try{ if(PIS[id]) show(id); }catch(e){} return r; };
+  }
 })();
 </script>
 <script>
